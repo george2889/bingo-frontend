@@ -72,7 +72,14 @@ function Field({ label, value, type = "text" }: { label: string; value: string; 
 }
 
 function App() {
-  const [screen, setScreen] = useState<Screen>("signin")
+  const [screen, setScreen] = useState<Screen>(() => {
+    const screens: Screen[] = ["signin", "create", "location", "ready", "home", "lookup", "guide", "scanner", "camera", "review", "result", "learn", "profile", "facility", "journey"]
+    try {
+      const savedScreen = window.localStorage.getItem("loop-current-screen-v1") as Screen | null
+      if (savedScreen === "camera") return "scanner"
+      return savedScreen && screens.includes(savedScreen) ? savedScreen : "signin"
+    } catch { return "signin" }
+  })
   const [history, setHistory] = useState<Screen[]>([])
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null)
   const [cameraError, setCameraError] = useState("")
@@ -83,7 +90,7 @@ function App() {
   const [firstName, setFirstName] = useState("Maya")
   const [username, setUsername] = useState("maya.green")
   const [email, setEmail] = useState("maya@example.com")
-  const [password, setPassword] = useState("password123")
+  const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [displayName, setDisplayName] = useState("Maya")
   const [profileSaved, setProfileSaved] = useState(false)
@@ -95,6 +102,7 @@ function App() {
   const [lookupOpen, setLookupOpen] = useState(false)
   const [activeLookupIndex, setActiveLookupIndex] = useState(0)
   const isPasswordValid = password.length >= 8 && /\d/.test(password)
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
   const signIn = () => {
     const id = signInId.trim()
     const matchesAccount = id.toLowerCase() === username.trim().toLowerCase() || id.toLowerCase() === email.trim().toLowerCase()
@@ -112,7 +120,7 @@ function App() {
     go("home")
   }
   const createAccount = () => {
-    if (!isPasswordValid) return
+    if (!isPasswordValid || !isEmailValid) return
     setAccountCreated(true)
     setAccountPassword(password)
     setDisplayName(firstName.trim() || "there")
@@ -132,9 +140,12 @@ function App() {
   })
   const cameraVideo = useRef<HTMLVideoElement>(null)
   const photoPicker = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    try { window.localStorage.setItem("loop-current-screen-v1", screen) } catch { /* Keep navigation working when storage is unavailable. */ }
+  }, [screen])
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setShowPassword(false); setScreen(next); window.scrollTo(0, 0) }
   const back = () => { const next = history.at(-1); if (next) { setShowPassword(false); setScreen(next); setHistory((h) => h.slice(0, -1)) } }
-  const logOut = () => { setHistory([]); setShowPassword(false); setScreen("signin"); window.scrollTo(0, 0) }
+  const logOut = () => { setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
   const openCamera = async () => {
     setCameraError("")
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -235,11 +246,12 @@ function App() {
     <section className="content create-content"><h1>Good habits start with<br />you.</h1><p>A few details, then we’ll find your local sorting guide.</p>
       <label className="field create-field">First name<div className="input-wrap"><input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div></label>
       <label className="field create-field">Username<div className="input-wrap"><input value={username} onChange={(e) => setUsername(e.target.value)} /><span>☉</span></div></label>
-      <label className="field create-field">Email address<div className="input-wrap"><input value={email} onChange={(e) => setEmail(e.target.value)} /></div></label>
+      <label className="field create-field">Email address<div className="input-wrap"><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!isEmailValid} /></div></label>
+      {!isEmailValid && <p className="password-hint invalid" role="alert">Enter a valid email address, such as name@example.com.</p>}
       <label className="field create-field">Password<div className="input-wrap"><input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
       <p className={`password-hint ${isPasswordValid ? "valid" : "invalid"}`} role="status">{isPasswordValid ? "Password meets the requirements." : "Use at least 8 characters and include a number."}</p>
       <div className="terms"><span>✓</span><p>I agree to the Terms of use and Privacy policy.</p></div>
-      <Button onClick={createAccount} disabled={!isPasswordValid}>→ &nbsp; Create account</Button>
+      <Button onClick={createAccount} disabled={!isPasswordValid || !isEmailValid}>→ &nbsp; Create account</Button>
       <p className="create-signin">Already have an account? <button onClick={() => go("signin")}>Sign in</button></p>
     </section>
     <div className="home-indicator" />
