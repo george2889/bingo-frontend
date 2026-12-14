@@ -86,10 +86,10 @@ function App() {
   const [photoPreview, setPhotoPreview] = useState("")
   const [city, setCity] = useState("Lafayette, California")
   const [homeType, setHomeType] = useState("")
-  const [signInId, setSignInId] = useState("maya.green")
-  const [firstName, setFirstName] = useState("Maya")
-  const [username, setUsername] = useState("maya.green")
-  const [email, setEmail] = useState("maya@example.com")
+  const [signInId, setSignInId] = useState("")
+  const [firstName, setFirstName] = useState("")
+  const [username, setUsername] = useState("")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [displayName, setDisplayName] = useState("Maya")
@@ -145,6 +145,7 @@ function App() {
   }, [screen])
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setShowPassword(false); setScreen(next); window.scrollTo(0, 0) }
   const back = () => { const next = history.at(-1); if (next) { setShowPassword(false); setScreen(next); setHistory((h) => h.slice(0, -1)) } }
+  const backToSignIn = () => { setShowPassword(false); setHistory([]); setScreen("signin"); window.scrollTo(0, 0) }
   const logOut = () => { setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
   const openCamera = async () => {
     setCameraError("")
@@ -242,12 +243,12 @@ function App() {
   </>)
 
   if (screen === "create") return shell(<>
-    <header className="top create-top"><button className="icon" onClick={back} aria-label="Go back">←</button><strong>CREATE ACCOUNT</strong><span>01 / 03</span></header>
+    <header className="top create-top"><button className="icon" onClick={backToSignIn} aria-label="Go back">←</button><strong>CREATE ACCOUNT</strong><span>01 / 03</span></header>
     <section className="content create-content"><h1>Good habits start with<br />you.</h1><p>A few details, then we’ll find your local sorting guide.</p>
       <label className="field create-field">First name<div className="input-wrap"><input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div></label>
       <label className="field create-field">Username<div className="input-wrap"><input value={username} onChange={(e) => setUsername(e.target.value)} /><span>☉</span></div></label>
       <label className="field create-field">Email address<div className="input-wrap"><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!isEmailValid} /></div></label>
-      {!isEmailValid && <p className="password-hint invalid" role="alert">Enter a valid email address, such as name@example.com.</p>}
+      {email && !isEmailValid && <p className="password-hint invalid" role="alert">Enter a valid email address.</p>}
       <label className="field create-field">Password<div className="input-wrap"><input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
       <p className={`password-hint ${isPasswordValid ? "valid" : "invalid"}`} role="status">{isPasswordValid ? "Password meets the requirements." : "Use at least 8 characters and include a number."}</p>
       <div className="terms"><span>✓</span><p>I agree to the Terms of use and Privacy policy.</p></div>
