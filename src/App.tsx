@@ -223,10 +223,7 @@ function App() {
   }, [])
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setShowPassword(false); setScreen(next); window.scrollTo(0, 0) }
   const back = () => { const next = history.at(-1); if (next) { setShowPassword(false); setScreen(next); setHistory((h) => h.slice(0, -1)) } }
-<<<<<<< HEAD
   const backToSignIn = () => { setShowPassword(false); setHistory([]); setScreen("signin"); window.scrollTo(0, 0) }
-  const logOut = () => { setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
-=======
   const logOut = () => {
     if (token) void api.logout(token).catch(() => { /* The local session is cleared either way. */ })
     storeToken("")
@@ -235,7 +232,6 @@ function App() {
     setSignInId("")
     setProfileSaved(false)
     setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
->>>>>>> 0fe8ce875f377bb699bdef52390fbc7226ccafb8
   const openCamera = async () => {
     setCameraError("")
     if (!navigator.mediaDevices?.getUserMedia) {
