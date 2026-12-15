@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { api, getStoredToken, storeToken, type ApiUser } from "./api"
 import { findLocation, findSortingRule, getBinLabel, getBinSummary, getSourceUrl, sortingItems, supportedCities, type SortingItem } from "./data/sortingRules"
 
 type Screen =
@@ -76,6 +77,7 @@ function App() {
     const screens: Screen[] = ["signin", "create", "location", "ready", "home", "lookup", "guide", "scanner", "camera", "review", "result", "learn", "profile", "facility", "journey"]
     try {
       const savedScreen = window.localStorage.getItem("loop-current-screen-v1") as Screen | null
+      if (!getStoredToken() && savedScreen !== "create") return "signin"
       if (savedScreen === "camera") return "scanner"
       return savedScreen && screens.includes(savedScreen) ? savedScreen : "signin"
     } catch { return "signin" }
@@ -94,38 +96,96 @@ function App() {
   const [showPassword, setShowPassword] = useState(false)
   const [displayName, setDisplayName] = useState("Maya")
   const [profileSaved, setProfileSaved] = useState(false)
-  const [accountCreated, setAccountCreated] = useState(false)
-  const [accountPassword, setAccountPassword] = useState("")
+  const [token, setToken] = useState(getStoredToken)
+  const [sessionChecked, setSessionChecked] = useState(() => !getStoredToken())
+  const [busy, setBusy] = useState(false)
   const [signInError, setSignInError] = useState("")
+  const [createError, setCreateError] = useState("")
+  const [locationError, setLocationError] = useState("")
+  const [profileError, setProfileError] = useState("")
   const [lookupItemValue, setLookupItemValue] = useState("")
   const [lookupSearch, setLookupSearch] = useState("")
   const [lookupOpen, setLookupOpen] = useState(false)
   const [activeLookupIndex, setActiveLookupIndex] = useState(0)
   const isPasswordValid = password.length >= 8 && /\d/.test(password)
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
-  const signIn = () => {
-    const id = signInId.trim()
-    const matchesAccount = id.toLowerCase() === username.trim().toLowerCase() || id.toLowerCase() === email.trim().toLowerCase()
-    if (!accountCreated) {
-      setSignInError("No account found. Create an account to get started.")
-      return
-    }
-    if (!matchesAccount || password !== accountPassword) {
-      setSignInError("Email, username, or password is incorrect.")
-      return
-    }
-    setSignInError("")
-    setDisplayName(firstName.trim() || "there")
-    setSignInId(username.trim())
-    go("home")
+  const applyUser = (user: ApiUser) => {
+    setFirstName(user.firstName)
+    setUsername(user.username)
+    setEmail(user.email)
+    setCity(user.city)
+    setHomeType(user.homeType)
+    setDisplayName(user.firstName.trim() || "there")
+    setSignInId(user.username)
   }
-  const createAccount = () => {
+  const startSession = (nextToken: string, user: ApiUser) => {
+    storeToken(nextToken)
+    setToken(nextToken)
+    applyUser(user)
+    setPassword("")
+  }
+  const signIn = async () => {
+    const id = signInId.trim()
+    if (!id || !password) {
+      setSignInError("Enter your email or username and password.")
+      return
+    }
+    setBusy(true)
+    setSignInError("")
+    try {
+      const result = await api.login(id, password)
+      startSession(result.token, result.user)
+      go("home")
+    } catch (error) {
+      setSignInError(error instanceof Error ? error.message : "Sign in failed. Please try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const createAccount = async () => {
     if (!isPasswordValid || !isEmailValid) return
-    setAccountCreated(true)
-    setAccountPassword(password)
-    setDisplayName(firstName.trim() || "there")
-    setSignInId(username.trim())
-    go("location")
+    setBusy(true)
+    setCreateError("")
+    try {
+      const result = await api.register({ firstName: firstName.trim(), username: username.trim(), email: email.trim(), password, city, homeType })
+      startSession(result.token, result.user)
+      go("location")
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : "We couldn’t create your account. Please try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const saveLocation = async () => {
+    setBusy(true)
+    setLocationError("")
+    try {
+      const result = await api.updateProfile(token, { city, homeType })
+      applyUser(result.user)
+      go("ready")
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "We couldn’t save your location. Please try again.")
+    } finally {
+      setBusy(false)
+    }
+  }
+  const saveProfile = async () => {
+    if (password && !isPasswordValid) {
+      setProfileError("Use at least 8 characters and include a number.")
+      return
+    }
+    setBusy(true)
+    setProfileError("")
+    try {
+      const result = await api.updateProfile(token, { firstName: firstName.trim(), username: username.trim(), email: email.trim(), city, homeType, ...(password ? { password } : {}) })
+      applyUser(result.user)
+      setPassword("")
+      setProfileSaved(true)
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "We couldn’t save your changes. Please try again.")
+    } finally {
+      setBusy(false)
+    }
   }
   const cityName = city.split(",")[0].trim()
   const cityLabel = `${cityName}, CA`
@@ -143,10 +203,39 @@ function App() {
   useEffect(() => {
     try { window.localStorage.setItem("loop-current-screen-v1", screen) } catch { /* Keep navigation working when storage is unavailable. */ }
   }, [screen])
+  useEffect(() => {
+    const savedToken = getStoredToken()
+    if (!savedToken) return
+    let cancelled = false
+    api.me(savedToken)
+      .then((result) => { if (!cancelled) applyUser(result.user) })
+      .catch((error) => {
+        if (cancelled) return
+        if (error?.status === 401) {
+          storeToken("")
+          setToken("")
+          setHistory([])
+          setScreen("signin")
+        }
+      })
+      .finally(() => { if (!cancelled) setSessionChecked(true) })
+    return () => { cancelled = true }
+  }, [])
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setShowPassword(false); setScreen(next); window.scrollTo(0, 0) }
   const back = () => { const next = history.at(-1); if (next) { setShowPassword(false); setScreen(next); setHistory((h) => h.slice(0, -1)) } }
+<<<<<<< HEAD
   const backToSignIn = () => { setShowPassword(false); setHistory([]); setScreen("signin"); window.scrollTo(0, 0) }
   const logOut = () => { setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
+=======
+  const logOut = () => {
+    if (token) void api.logout(token).catch(() => { /* The local session is cleared either way. */ })
+    storeToken("")
+    setToken("")
+    setPassword("")
+    setSignInId("")
+    setProfileSaved(false)
+    setHistory([]); setShowPassword(false); setScreen("signin"); try { window.localStorage.setItem("loop-current-screen-v1", "signin") } catch { /* Keep logout working when storage is unavailable. */ } window.scrollTo(0, 0) }
+>>>>>>> 0fe8ce875f377bb699bdef52390fbc7226ccafb8
   const openCamera = async () => {
     setCameraError("")
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -225,6 +314,8 @@ function App() {
     <main className="app">{content}<input ref={photoPicker} className="photo-picker-input" type="file" accept="image/*" onChange={choosePhoto} aria-label="Choose a photo from your library" />{nav && <Nav active={nav} go={go} onScan={enterScanner} />}</main>
   )
 
+  if (!sessionChecked) return shell(<section className="content"><p>Loading your account…</p></section>)
+
   if (screen === "signin") return shell(<>
     <header className="top signin-top"><Logo /><strong>YOUR EVERYDAY SORTING GUIDE</strong></header>
     <section className="content auth">
@@ -235,7 +326,7 @@ function App() {
       <label className="field signin-field">Password<div className="input-wrap"><input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
       {signInError && <p className="profile-saved" role="alert">{signInError}</p>}
       <a className="forgot">Forgot password?</a>
-      <Button onClick={signIn}>→ &nbsp; Sign in</Button>
+      <Button onClick={() => { void signIn() }} disabled={busy}>→ &nbsp; {busy ? "Signing in…" : "Sign in"}</Button>
       <p className="center">New to loop? <button className="link" onClick={() => go("create")}>Create an account</button></p>
     </section>
     <div className="privacy"><span>♧</span><p>Your photos help identify items. Your personal<br className="privacy-break" /> details stay yours.</p></div>
@@ -252,7 +343,8 @@ function App() {
       <label className="field create-field">Password<div className="input-wrap"><input value={password} onChange={(e) => setPassword(e.target.value)} type={showPassword ? "text" : "password"} /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
       <p className={`password-hint ${isPasswordValid ? "valid" : "invalid"}`} role="status">{isPasswordValid ? "Password meets the requirements." : "Use at least 8 characters and include a number."}</p>
       <div className="terms"><span>✓</span><p>I agree to the Terms of use and Privacy policy.</p></div>
-      <Button onClick={createAccount} disabled={!isPasswordValid || !isEmailValid}>→ &nbsp; Create account</Button>
+      {createError && <p className="password-hint invalid" role="alert">{createError}</p>}
+      <Button onClick={() => { void createAccount() }} disabled={busy || !isPasswordValid || !isEmailValid}>→ &nbsp; {busy ? "Creating account…" : "Create account"}</Button>
       <p className="create-signin">Already have an account? <button onClick={() => go("signin")}>Sign in</button></p>
     </section>
     <div className="home-indicator" />
@@ -274,7 +366,8 @@ function App() {
       {isBerkeley && !homeType && <p className="location-type-hint">Select a home type to load the matching Berkeley rules.</p>}
       <div className="community-card"><div><strong>{cityLabel}</strong><span>✓</span></div><p>Local curbside collection guide<br />Rules matched to your selected city</p></div>
       <div className="location-privacy"><span>♧</span><p>City-level only. We don’t need your street address or precise location.</p></div>
-      <Button onClick={() => go("ready")} disabled={isBerkeley && !homeType}>→ &nbsp; Use {cityName} guidelines</Button>
+      {locationError && <p className="password-hint invalid" role="alert">{locationError}</p>}
+      <Button onClick={() => { void saveLocation() }} disabled={busy || (isBerkeley && !homeType)}>→ &nbsp; Use {cityName} guidelines</Button>
       <p className="location-disclaimer">Rules are matched to the selected local program. Confirm current details with your service provider.</p>
     </section>
     <div className="home-indicator" />
@@ -420,7 +513,7 @@ function App() {
       <label className="field profile-field">Name<div className="input-wrap"><input value={firstName} onChange={(e) => { setFirstName(e.target.value); setProfileSaved(false) }} autoComplete="name" /></div></label>
       <label className="field profile-field">Username<div className="input-wrap"><input value={username} onChange={(e) => { setUsername(e.target.value); setProfileSaved(false) }} autoComplete="username" /></div></label>
       <label className="field profile-field">Email address<div className="input-wrap"><input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setProfileSaved(false) }} autoComplete="email" /></div></label>
-      <label className="field profile-field">Password<div className="input-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(e) => { setPassword(e.target.value); setProfileSaved(false) }} autoComplete="new-password" /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
+      <label className="field profile-field">Password<div className="input-wrap"><input type={showPassword ? "text" : "password"} value={password} onChange={(e) => { setPassword(e.target.value); setProfileSaved(false) }} autoComplete="new-password" placeholder="Leave blank to keep your password" /><PasswordToggle visible={showPassword} onClick={() => setShowPassword((visible) => !visible)} /></div></label>
       <h3>Local guide</h3>
       <label className="field profile-field">Country<div className="input-wrap"><input value="United States" readOnly autoComplete="country-name" /></div></label>
       <label className="field profile-field">City or community<div className="input-wrap"><select value={city} onChange={(e) => { setCity(e.target.value); setHomeType(""); setProfileSaved(false) }}>
@@ -430,7 +523,8 @@ function App() {
         <option value="" disabled>Select your home type</option><option value="single-family">Single-family home</option><option value="duplex">Duplex</option><option value="up-to-9-units">Building with up to 9 units</option>
       </select></div></label>}
       {profileSaved && <p className="profile-saved">✓ &nbsp; Profile changes saved</p>}
-      <Button onClick={() => { setDisplayName(firstName.trim() || "there"); setSignInId(username.trim()); setProfileSaved(true) }}>Save changes</Button>
+      {profileError && <p className="password-hint invalid" role="alert">{profileError}</p>}
+      <Button onClick={() => { void saveProfile() }} disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button>
       <Button onClick={logOut}>Log out</Button>
     </section></>, "profile")
 
